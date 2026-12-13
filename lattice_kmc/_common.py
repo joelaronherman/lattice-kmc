@@ -205,7 +205,7 @@ class _FlipRecord:
 			tlist[start:stop] = self.tlist[start:stop]
 			mlist[start:stop] = self.mlist[start:stop]
 		if self.verbose and not self.on_disk:
-			print(f'\nFlip record ({self.count*_RECORD_BYTES_PER_FLIP/2**30:.3g} GiB) moved to disk, in {self.directory}')
+			_console.message(f'Flip record ({self.count*_RECORD_BYTES_PER_FLIP/2**30:.3g} GiB) moved to disk, in {self.directory}')
 		self.tlist, self.mlist, self._memmaps = tlist, mlist, tuple(memmaps)
 		self.on_disk = True
 		return True
@@ -217,6 +217,65 @@ class _FlipRecord:
 
 	def simdata(self, n: int, tmax: float) -> sd.SimData:
 		return sd.SimData(n, tmax=tmax, tlist=self.tlist[:self.count], mlist=self.mlist[:self.count])
+
+
+# ---- console output ---- #
+class _Console:
+	r"""
+	Everything a verbose run prints, so that messages and the progress bar of simulate_binary / simulate_occupancy do
+	not split each other: the bar stays on the last line, below the messages.
+
+	The last line is the "status line". It shows a task in progress (begin, e.g. 'Tabulating rates...'), else the
+	progress bar (progress), else nothing, and is redrawn in place with a carriage return. A message first clears the
+	status line, prints on its own line, and draws the status line again below it.
+
+	"""
+	def __init__(self):
+		self.task = None		# the task in progress, shown on the status line until done()
+		self.bar = None			# the progress bar, shown when there is no task
+		self.shown = ''			# what the status line shows now
+
+	def _draw(self, text):
+		if self.shown:			# blank out the old status line (a shorter text would not cover it)
+			sys.stdout.write('\r' + ' '*len(self.shown) + '\r')
+		sys.stdout.write(text)
+		sys.stdout.flush()
+		self.shown = text
+
+	def _status(self):
+		return self.task if self.task is not None else (self.bar or '')
+
+	def message(self, text):
+		r"""Prints text on its own line, above the status line."""
+		self._draw('')
+		print(text, flush=True)
+		self._draw(self._status())
+
+	def begin(self, task):
+		r"""Shows a task in progress on the status line, e.g. 'Tabulating rates...'."""
+		self.task = task
+		self._draw(task)
+
+	def done(self, suffix=' done.'):
+		r"""Prints the task with suffix as a message, and the status line goes back to the progress bar."""
+		task, self.task = self.task, None
+		self.message((task or '') + suffix)
+
+	def progress(self, bar):
+		r"""Shows the progress bar on the status line."""
+		self.bar = bar
+		if self.task is None:
+			self._draw(bar)
+
+	def finish(self):
+		r"""Ends the status line (the bar stays on screen, finished), for the next output to start on a new line."""
+		if self.shown:
+			sys.stdout.write('\n')
+			sys.stdout.flush()
+		self.task = self.bar = None
+		self.shown = ''
+
+_console = _Console()
 
 
 # ---- driven engines (see "engine switching" in api.py) ---- #

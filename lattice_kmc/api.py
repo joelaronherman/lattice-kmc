@@ -20,7 +20,7 @@ import numpy.typing as npt
 import numba as nb
 
 from . import simdata as sd
-from ._common import (_FlipRecord, Rate, RateLike, _as_rate, _is_jitted, _row_tuple, _unravel_tuple, _Drive,
+from ._common import (_console, _FlipRecord, Rate, RateLike, _as_rate, _is_jitted, _row_tuple, _unravel_tuple, _Drive,
 					  _bind_params, _unbind)
 from .binary import (tabulate_rates, _num_relevant_sites, _validate_rate_table, _sample_rates, _check_rate_table,
 					 _bkl_generator, _queue_generator, _rejection_generator as _binary_rejection_generator,
@@ -234,15 +234,30 @@ def _check_record(record, record_dir):
 	if record_dir is not None and not os.path.isdir(record_dir):
 		raise ValueError(f'record_dir {record_dir!r} is not a directory')
 
-def _run_to_end(g, verbose):
-	r"""The last SimData of a generator run with time_interval = tmax/10, printing a dot at each tenth with verbose."""
+_PROGRESS_STEPS = 20		# with verbose, simulate_binary / simulate_occupancy pause at every 1/20 of tmax to draw the bar
+
+def _progress_bar(t, tmax, seconds):
+	r"""The progress bar at time t of tmax, after 'seconds' of running."""
+	filled = min(_PROGRESS_STEPS, int(_PROGRESS_STEPS*t/tmax + 1e-9))
+	return f'[{"#"*filled}{"-"*(_PROGRESS_STEPS - filled)}] {100*t/tmax:3.0f}%  t = {t:.4g} of {tmax:.4g}  ({seconds:.0f} s)'
+
+def _run_to_end(g, tmax, verbose):
+	r"""
+	The last SimData of a generator run (with verbose, one with time_interval = tmax/_PROGRESS_STEPS, which draws the
+	progress bar at every yield).
+
+	"""
 	data = None
-	for n, d in enumerate(g):
-		data = d
-		if verbose and n < 9:
-			print('.', end='')
-	if verbose:
-		print(' done.')
+	start = time.perf_counter()
+	try:
+		if verbose:
+			_console.progress(_progress_bar(0., tmax, 0.))
+		for data in g:
+			if verbose:
+				_console.progress(_progress_bar(data.tmax, tmax, time.perf_counter() - start))
+	finally:
+		if verbose:
+			_console.finish()
 	return data
 
 
@@ -267,15 +282,15 @@ def simulate_binary(
 	r"""
 	Simulates a continuous time Markov chain on a binary lattice, where the allowed transitions are single-site flips,
 	up to tmax, and returns the data as a simdata.SimData object. Same arguments as simulate_binary_generator, which does
-	the work. With verbose, progress is printed at every tenth of tmax.
+	the work. With verbose, the messages of the run are printed above a progress bar.
 
 	"""
 	g = simulate_binary_generator(initial_state, rate, tmax, neighbor_degree=neighbor_degree, obc=obc, method=method,
 								  engine=engine, check_rates=check_rates, rate_table=rate_table,
-								  save_final_state=save_final_state, time_interval=tmax/10 if verbose else None,
-								  verbose=-1 if verbose else False, max_heap_factor=max_heap_factor, record=record,
+								  save_final_state=save_final_state, time_interval=tmax/_PROGRESS_STEPS if verbose else None,
+								  verbose=verbose, max_heap_factor=max_heap_factor, record=record,
 								  record_dir=record_dir, params=params)
-	return _run_to_end(g, verbose)
+	return _run_to_end(g, tmax, verbose)
 
 
 def simulate_binary_generator(
@@ -433,7 +448,8 @@ def simulate_binary_generator(
 						If both time_interval and step_interval are provided, then the next yield will be triggered by
 						whichever condition is met first.
 	verbose:			bool, default is False
-						print progress updates to the console
+						print what the run does (the algorithm chosen, switches between algorithms, ...); the
+						non-generator function also draws a progress bar below these messages
 	max_heap_factor:	float, default is 1.75
 						Queue only. Replaced events stay in the queue until it holds more than max_heap_factor times the
 						number of sites, when they are purged. Larger values purge less often but use more memory.
@@ -626,7 +642,7 @@ def _run_binary(lattice, rate_fun, jitted, degree, obc, tmax, method, engine, ch
 			return False
 		if verbose:
 			versus = f'{free_method} ~{free_cost:.3g} s' if free_method is not None else 'no rejection-free algorithm'
-			print(f"Running rejection ({rejection.engine}) (sampled acceptance {rejection.acceptance:.2g}, about "
+			_console.message(f"Running rejection ({rejection.engine}) (sampled acceptance {rejection.acceptance:.2g}, about "
 				  f"{rejection.flips:.3g} flips: ~{rejection.cost:.3g} s vs {versus}" + (f'; {why}' if why else '') + ')')
 		return True
 	if auto:
@@ -659,7 +675,7 @@ def _run_binary(lattice, rate_fun, jitted, degree, obc, tmax, method, engine, ch
 				start = method
 				if verbose:
 					name = {'bkl': 'BKL', 'gillespie_tree': 'the Gillespie tree', 'queue': 'the queue algorithm'}[method]
-					print(f"Running {name} ({reason}; rejection ({rejection.engine}) ~{rejection.cost:.3g} s, sampled "
+					_console.message(f"Running {name} ({reason}; rejection ({rejection.engine}) ~{rejection.cost:.3g} s, sampled "
 						  f"acceptance {rejection.acceptance:.2g})")
 			yield from _binary_switching(lattice, rate_fun, degree, obc, tmax, K, t_rf, costs, check_rates,
 										 save_final_state, time_interval, step_interval, verbose, record, record_dir,
@@ -671,12 +687,12 @@ def _run_binary(lattice, rate_fun, jitted, degree, obc, tmax, method, engine, ch
 		explicit = reason is None
 		if rate_table is None:
 			if verbose:
-				print('Tabulating rates...', end='')
+				_console.begin('Tabulating rates...')
 			rate_class_lookup, rate_lookup = tabulate_rates(rate_fun, d, neighbor_degree=degree)
 			if verbose:
-				print(f'       done. ({len(rate_lookup)} rate classes)')
+				_console.done(f' done ({len(rate_lookup)} rate classes).')
 		elif verbose:
-			print(f'Using the given rate table ({len(rate_lookup)} rate classes)')
+			_console.message(f'Using the given rate table ({len(rate_lookup)} rate classes)')
 		if np.any(rate_lookup < 0) or np.any(np.isnan(rate_lookup)):
 			raise ValueError(('rate_table holds' if rate_table is not None else 'the rate function returned') +
 							 ' a negative or nan rate; rates must be non-negative')
@@ -702,9 +718,9 @@ def _run_binary(lattice, rate_fun, jitted, degree, obc, tmax, method, engine, ch
 					raise ValueError(f'{message}, and {no_fallback}')
 				method, reason = fallback, message
 		if method == 'bkl' and verbose:
-			print('Running BKL' + ('' if explicit else f' ({reason})'))
+			_console.message('Running BKL' + ('' if explicit else f' ({reason})'))
 	if method == 'queue' and verbose:
-		print('Running the queue algorithm' + ('' if reason is None else f' ({reason})'))
+		_console.message('Running the queue algorithm' + ('' if reason is None else f' ({reason})'))
 
 	if method == 'bkl':
 		yield from _logged(_bkl_generator(lattice, rate_class_lookup, rate_lookup, tmax, degree, obc, save_final_state,
@@ -716,7 +732,7 @@ def _run_binary(lattice, rate_fun, jitted, degree, obc, tmax, method, engine, ch
 											_FlipRecord(record, record_dir, verbose)), 'the queue')
 	else:
 		if verbose:
-			print(f'Running the Gillespie tree ({tree_engine}) ({reason})')
+			_console.message(f'Running the Gillespie tree ({tree_engine}) ({reason})')
 		yield from tree(engine=tree_engine)
 
 
@@ -842,16 +858,16 @@ def simulate_occupancy(
 	) -> sd.SimData:
 	r"""
 	Runs a simulation of a lattice of occupation numbers up to tmax and returns the data as a simdata.SimData object.
-	Same arguments as simulate_occupancy_generator, which does the work. With verbose, progress is printed at every tenth
-	of tmax.
+	Same arguments as simulate_occupancy_generator, which does the work. With verbose, the messages of the run are
+	printed above a progress bar.
 
 	"""
 	g = simulate_occupancy_generator(initial_state, tmax, hop=hop, decay=decay, donation=donation, statistics=statistics,
 									 method=method, engine=engine, max_occ=max_occ, m_fun=m_fun, obc=obc,
 									 track_n=track_n, check_rates=check_rates, save_final_state=save_final_state,
-									 time_interval=tmax/10 if verbose else None, verbose=-1 if verbose else False,
+									 time_interval=tmax/_PROGRESS_STEPS if verbose else None, verbose=verbose,
 									 record=record, record_dir=record_dir, params=params)
-	return _run_to_end(g, verbose)
+	return _run_to_end(g, tmax, verbose)
 
 
 def simulate_occupancy_generator(
@@ -1019,7 +1035,8 @@ def simulate_occupancy_generator(
 						including those that do not change m, but not rejected proposals). If both time_interval and
 						step_interval are provided, the next yield is triggered by whichever condition is met first.
 	verbose:			bool, default is False
-						print progress updates to the console
+						print what the run does (the algorithm chosen, switches between algorithms, ...); the
+						non-generator function also draws a progress bar below these messages
 	record, record_dir:	as in simulate_binary_generator: where the record of (t, m) points is kept
 	params:				dict, optional
 						Parameters of the rate functions, shared by name: each argument of hop, decay or donation after
@@ -1113,7 +1130,7 @@ def simulate_occupancy_generator(
 		choice = _occupancy_choice(lattice, hop, decay, donation, statistics, max_occ, m_fun, obc, engine, tmax)
 		if choice is not None:
 			if verbose:
-				print(f"Running {'rejection' if choice.method == 'rejection' else 'the Gillespie tree'} ({choice.engine}) "
+				_console.message(f"Running {'rejection' if choice.method == 'rejection' else 'the Gillespie tree'} ({choice.engine}) "
 					  f"({choice.reason})")
 			yield from _occupancy_switching(lattice, tmax, hop, decay, donation, statistics, max_occ, m_fun, obc,
 											track_n, check_rates, save_final_state, time_interval, step_interval,
@@ -1402,12 +1419,12 @@ def _switching_run(candidates, first, bound_rate, acceptance, lattice, tmax, tim
 		except _CandidateUnavailable as e:
 			candidates.remove(cand)
 			if verbose:
-				print(f'{cand.name} cannot run this model: {e}')
+				_console.message(f'{cand.name} cannot run this model: {e}')
 			continue
 		current = cand
 		break
 	if verbose and current is not first:
-		print(f'Running {current.name}')
+		_console.message(f'Running {current.name}')
 
 	t = last_user = 0.
 	user_steps = 0
@@ -1472,11 +1489,11 @@ def _switching_run(candidates, first, bound_rate, acceptance, lattice, tmax, tim
 		except _CandidateUnavailable as e:
 			candidates.remove(best)
 			if verbose:
-				print(f'\n{best.name} cannot run this model: {e}')
+				_console.message(f'{best.name} cannot run this model: {e}')
 			continue
 		gen.close()
 		if verbose:
-			print(f'\nSwitched to {best.name} at t = {t:.4g} (acceptance {acceptance:.2g}: ~{then:.3g} s vs '
+			_console.message(f'Switched to {best.name} at t = {t:.4g} (acceptance {acceptance:.2g}: ~{then:.3g} s vs '
 				  f'~{now:.3g} s of work per unit of time)')
 		gen, drive, current = new_gen, new_drive, best
 		moves_seen = proposals_seen = window_moves = window_proposals = 0
@@ -1556,10 +1573,10 @@ def _binary_switching(lattice, rate_fun, degree, obc, tmax, K, t_rf, costs, chec
 		def bkl_start(state, t, drive, first):
 			if not table:
 				if verbose and first:
-					print('Tabulating rates...', end='')
+					_console.begin('Tabulating rates...')
 				rate_class_lookup, rate_lookup = tabulate_rates(rate_fun, d, neighbor_degree=degree)
 				if verbose and first:
-					print(f'       done. ({len(rate_lookup)} rate classes)')
+					_console.done(f' done ({len(rate_lookup)} rate classes).')
 				if np.any(rate_lookup < 0) or np.any(np.isnan(rate_lookup)):
 					raise ValueError('the rate function returned a negative or nan rate; rates must be non-negative')
 				if check_rates:

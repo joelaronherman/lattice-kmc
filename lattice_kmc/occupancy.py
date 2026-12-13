@@ -31,7 +31,7 @@ import numpy as np
 import numpy.typing as npt
 import numba as nb
 
-from ._common import (_unbind, _degree_offsets, _nb_seed, _row_tuple, _unravel_tuple, _python_unravel, _python_ravel,
+from ._common import (_console, _unbind, _degree_offsets, _nb_seed, _row_tuple, _unravel_tuple, _python_unravel, _python_ravel,
 					  _write_site, _segment, _tree_set, _tree_build, _tree_pick)
 
 STATISTICS = {'distinguishable': 'distinguishable', 'maxwell': 'distinguishable',
@@ -487,7 +487,7 @@ def _python_generator(model, tmax, track_n, save_final_state, time_interval, ste
 		return i, v
 
 	if verbose:
-		print('Initializing rates...', end='')
+		_console.begin('Initializing rates...')
 	hop_rates = [0.]*(n_sites*nd)
 	decay_rates = [0.]*n_sites
 	donation_rates = [0.]*n_sites
@@ -504,9 +504,7 @@ def _python_generator(model, tmax, track_n, save_final_state, time_interval, ste
 	decay_tree = build(decay_rates)
 	donation_tree = build(donation_rates)
 	if verbose:
-		print(' done.')
-		if verbose == -1:
-			print('Running simulation', end='')
+		_console.done()
 
 	def update(c, stencil):
 		r"""Recomputes the rates that a move at site c can have changed (see "update stencils")."""
@@ -766,8 +764,6 @@ def _rejection_generator(model, tmax, hop_max, decay_max, donation_max, save_fin
 		record.append(t_start, m)
 	if n_record is not None and n_record.count == 0:
 		n_record.append(t_start, N)
-	if verbose == -1:
-		print('Running simulation', end='')
 
 	rand, expovariate = random.random, random.expovariate
 	t_now = t_start		# time of the last proposal
@@ -1187,8 +1183,6 @@ def _numba_rejection_generator(model, tmax, hop_max, decay_max, donation_max, sa
 	info = np.zeros(3)
 	_nb_seed(random.getrandbits(32))
 	tup, unravel = _row_tuple(dim), _unravel_tuple(dim)
-	if verbose == -1:
-		print('Running simulation', end='')
 
 	t_now, t_next, t_move = t_start, np.nan, t_start
 	last_checkpoint = t_start
@@ -1539,14 +1533,12 @@ def _numba_rejection_free_generator(model, tmax, track_n, save_final_state, time
 		raise ValueError(f'{name} returned {rate} at {model.loc_of(i)}; rates must be finite and non-negative')
 
 	if verbose:
-		print('Initializing rates...', end='')
+		_console.begin('Initializing rates...')
 	if not _compute_all(ext_ro, dims, rstrides, offset, obc, dirs, occ, stats, model.max_occ, hop_fun, decay_fun,
 						donation_fun, rargs, tup, unravel, active, rates, trees, P, info):
 		raise_bad_rate()
 	if verbose:
-		print(' done.')
-		if verbose == -1:
-			print('Running simulation', end='')
+		_console.done()
 
 	def verify():		# tests only (_VERIFY_STATE): the cached rates and trees must match a fresh computation exactly
 		fresh_rates, fresh_trees = np.zeros_like(rates), np.zeros_like(trees)

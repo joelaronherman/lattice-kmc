@@ -17,7 +17,7 @@ import numba as nb
 
 import numpy.typing as npt
 from typing import Any, Callable, Optional, Union
-from ._common import _nb_seed, _unravel_tuple, _python_unravel, _write_site, _segment, _unbind, _bind_params, Rate
+from ._common import _console, _nb_seed, _unravel_tuple, _python_unravel, _write_site, _segment, _unbind, _bind_params, Rate
 
 # ----- Classification Database Methods ----- #
 r"""
@@ -809,7 +809,7 @@ def _queue_generator(lattice, rate_fun, tmax, neighbor_degree, obc, save_final_s
 		return None
 
 	if verbose:
-		print('Initializing queue...', end='')
+		_console.begin('Initializing queue...')
 	offset = (1,)*dim if obc else (0,)*dim
 	q = []
 	for interior_loc in np.ndindex(lattice[interior].shape):
@@ -822,9 +822,7 @@ def _queue_generator(lattice, rate_fun, tmax, neighbor_degree, obc, save_final_s
 	heapq.heapify(q)
 	total_rate = float(rates.sum())		# kept up to date as rates change, for the driver
 	if verbose:
-		print(' done.')
-		if verbose == -1:
-			print('Running simulation', end='')
+		_console.done()
 
 	m = int(np.sum(lattice[interior], dtype=np.int64))
 	append = record.append
@@ -1091,8 +1089,6 @@ def _rejection_generator(lattice, fun0, fun1, max0, max1, names, compiled, tmax,
 	n_alt = np.empty(len(dims), dtype=np.int64)
 	if record.count == 0:
 		record.append(t_start, N1)
-	if verbose == -1:
-		print('Running simulation', end='')
 
 	dims_py = [int(L) for L in dims]
 	loc_of = _python_unravel(dims_py, offset)
@@ -1245,7 +1241,7 @@ def _bkl_generator(lattice_nd, rate_class_lookup, rate_lookup, tmax, neighbor_de
 	n = math.prod(tuple([s-2 for s in shape])) if obc else math.prod(shape)
 
 	if verbose:
-		print('Generating rate database...', end='')
+		_console.begin('Generating rate database...')
 
 	if not (lattice_nd.flags.c_contiguous and lattice_nd.dtype == np.int32):
 		raise AssertionError('_bkl_generator needs a C-contiguous int32 lattice')
@@ -1273,9 +1269,7 @@ def _bkl_generator(lattice_nd, rate_class_lookup, rate_lookup, tmax, neighbor_de
 	del boundary_mask  # as this has now been packed into 'lattice', the boundary_mask is no longer needed
 
 	if verbose:
-		print(' done.')
-		if verbose == -1:
-			print('Running simulation', end='')
+		_console.done()
 
 	# Initial data point
 	if record.count == 0:
