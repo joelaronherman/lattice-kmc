@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lattice-kmc"
+version = "0.1.0"
+description = "Kinetic Monte Carlo simulation of lattice models in any dimension, with automatic choice of algorithm"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Joel Herman", email = "joelherman@g.ucla.edu" }]
+requires-python = ">=3.10"
+dependencies = ["numpy", "numba"]
+keywords = ["kinetic Monte Carlo", "lattice models", "Gillespie", "BKL", "kinetically constrained models", "numba"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+
+[project.optional-dependencies]
+plot = ["matplotlib"]
+test = ["pytest", "scipy"]
+
+[tool.setuptools]
+packages = ["lattice_kmc"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
