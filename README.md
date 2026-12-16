@@ -165,10 +165,12 @@ Python rate functions take parameters the same way.
   `method=None` and bounds, a run that switches algorithms is reproducible only in distribution, since the timing of
   the switches depends on the machine: name the method and engine for identical trajectories.
 - **Lattices and helpers.** `init_bin_lattice` and `init_occupancy_lattice` (random states, with optional open-boundary
-  padding; particles may be placed in clumps) and their `_from_mask` versions (random only where a mask is set, given
-  values elsewhere); `get_neighbors` and `bin_to_spin` for Python rate functions, and `get_neighbors_numba` and
-  `bin_to_spin_numba` for jitted ones (`get_neighbors_numba(loc, degree)` with a constant degree costs the same as
-  indexing the neighbors by hand).
+  padding) and their `_from_mask` versions (random only where a mask is set, given values elsewhere). Sites are
+  independent. `init_occupancy_lattice` can place particles in clumps, and its `filling` argument selects a given mean
+  occupation (`'mean'`, the default), a given fluence, of which saturated sites lose a part (`'fluence'`), or a fixed
+  total number of particles (`'exact'`). Rate functions can use `get_neighbors` and `bin_to_spin` in Python, and
+  `get_neighbors_numba` and `bin_to_spin_numba` when jitted (`get_neighbors_numba(loc, degree)` with a constant degree
+  costs the same as indexing the neighbors by hand).
 
 ## `simdata`
 
@@ -212,8 +214,9 @@ or, from a clone of this repository, `pip install .` (`pip install -e ".[test]"`
 
 `tests/` holds the fast checks, run by `pytest` (about a minute, plus numba's compilation; `scipy` is needed, and is
 installed by the `test` extra above). They check the API, the parameters of the rate functions, the algorithm switching
-and the rejection engines, several against exact master equations, and the `simdata` databases. GitHub runs them on
-every push, on Windows, macOS and Linux and Python 3.10 to 3.14 (`.github/workflows/tests.yml`).
+and the rejection engines, several against exact master equations, the random initial states, and the `simdata`
+databases. GitHub runs them on every push, on Windows, macOS and Linux and Python 3.10 to 3.14
+(`.github/workflows/tests.yml`).
 
 `validation/` holds longer statistical validations, run before a release: `python validation/run_all.py` (several
 minutes). They compare a brute-force multiple-occupancy oracle with exact master equations and known physics, the

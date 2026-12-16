@@ -452,30 +452,30 @@ def rejection_checks():
 def init_checks():
 	rng = np.random.default_rng(0)
 	ok = True
-	a = rok.init_occupancy_lattice((10, 12), 1.7, rng=rng)
+	a = rok.init_occupancy_lattice((10, 12), 1.7, filling='exact', rng=rng)
 	ok &= a.shape == (10, 12) and a.sum() == round(1.7*120) and a.dtype == np.int32
-	b = rok.init_occupancy_lattice((10, 12), 2., clump=3, max_occ=6, rng=rng)
+	b = rok.init_occupancy_lattice((10, 12), 2., clump=3, max_occ=6, filling='exact', rng=rng)
 	ok &= b.sum() == 3*round(2.*120/3) and np.all(b % 3 == 0) and b.max() <= 6
-	c = rok.init_occupancy_lattice((5, 6), 1., obc=True, boundary_val=4, rng=rng)
+	c = rok.init_occupancy_lattice((5, 6), 1., obc=True, boundary_val=4, filling='exact', rng=rng)
 	ok &= c.shape == (7, 8) and np.all(c[0] == 4) and np.all(c[:, -1] == 4) and c[1:-1, 1:-1].sum() == 30
-	d = rok.init_occupancy_lattice((50, 50), 1.9, max_occ=2, rng=rng)
+	d = rok.init_occupancy_lattice((50, 50), 1.9, max_occ=2, filling='exact', rng=rng)
 	ok &= d.max() <= 2 and d.sum() == round(1.9*2500)
 	try:
-		rok.init_occupancy_lattice((4, 4), 2.5, max_occ=2)
+		rok.init_occupancy_lattice((4, 4), 2.5, max_occ=2, filling='exact')
 		ok = False
 	except ValueError:
 		pass
 	mask = np.zeros((6, 7), dtype=bool)
 	mask[1:-1, 1:-1] = True
 	default = np.arange(42).reshape(6, 7) % 5
-	e = rok.init_occupancy_lattice_from_mask(mask, 2., default=default, rng=rng)
+	e = rok.init_occupancy_lattice_from_mask(mask, 2., default=default, filling='exact', rng=rng)
 	ok &= np.array_equal(e[~mask], default[~mask]) and e[mask].sum() == 40
-	f = rok.init_occupancy_lattice_from_mask(mask, 1., default=7, clump=2, rng=rng)
+	f = rok.init_occupancy_lattice_from_mask(mask, 1., default=7, clump=2, filling='exact', rng=rng)
 	ok &= np.all(f[~mask] == 7) and np.all(f[mask] % 2 == 0) and f[mask].sum() == 20
 	# without max_occ, occupations are multinomial: the variance per site is close to the mean (Poisson-like)
-	g = rok.init_occupancy_lattice((200, 200), 1.5, rng=rng)
+	g = rok.init_occupancy_lattice((200, 200), 1.5, filling='exact', rng=rng)
 	ok &= abs(g.var() - 1.5) < .05
-	report('initializers: totals, clumps, max_occ, obc padding, masks with array defaults', bool(ok))
+	report("initializers, filling='exact': totals, clumps, max_occ, obc padding, masks with array defaults", bool(ok))
 
 
 def numba_checks():

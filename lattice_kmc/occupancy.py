@@ -55,23 +55,36 @@ def hop_directions(dim: int) -> list[tuple[int, ...]]:
 
 
 # -- initialization functions -- #
-def _place(n_sites: int, f: float, max_occ: Optional[int], clump: int, rng) -> npt.NDArray[np.int64]:
-	r"""Occupations of n_sites sites: round(f*n_sites/clump) clumps of 'clump' particles, at random (see init_occupancy_lattice)."""
-	if f < 0:
-		raise ValueError("'f' cannot be negative")
+_FILLINGS = ('mean', 'fluence', 'exact')
+
+def _place(n_sites: int, f: float, max_occ: Optional[int], clump: int, filling: str, rng) -> npt.NDArray[np.int64]:
+	r"""Random occupations of n_sites sites (see init_occupancy_lattice for the arguments)."""
+	if filling not in _FILLINGS:
+		raise ValueError(f"filling must be 'mean', 'fluence' or 'exact', not {filling!r}")
+	if not f >= 0:		# (also refuses nan)
+		raise ValueError("'f' must be a non-negative number")
 	if not (isinstance(clump, (int, np.integer)) and clump >= 1):
 		raise ValueError("'clump' must be a positive integer")
 	if max_occ is not None and max_occ < clump:
 		raise ValueError("'clump' cannot exceed max_occ")
-	n_clumps = int(round(f*n_sites/clump))
-	if max_occ is None:
-		counts = np.bincount(rng.integers(0, n_sites, size=n_clumps), minlength=n_sites) if n_sites else np.zeros(0, int)
+	capacity = None if max_occ is None else int(max_occ//clump)		# clumps per site
+	if capacity is not None and filling != 'fluence' and f > capacity*clump:
+		raise ValueError(f'f = {f} does not fit: at most {capacity*clump} particles per site (max_occ = {max_occ}, '
+						 f'clump = {clump})')
+
+	# 'counts': the number of clumps on each site
+	if filling == 'exact':
+		n_clumps = int(round(f*n_sites/clump))
+		if capacity is None:
+			counts = np.bincount(rng.integers(0, n_sites, size=n_clumps), minlength=n_sites) if n_sites else np.zeros(0, int)
+		else:
+			counts = np.bincount(rng.choice(capacity*n_sites, size=n_clumps, replace=False)//capacity, minlength=n_sites)
+	elif filling == 'mean' and capacity is not None:
+		counts = rng.binomial(capacity, f/(capacity*clump), size=n_sites)
 	else:
-		capacity = max_occ//clump		# clumps per site
-		if n_clumps > capacity*n_sites:
-			raise ValueError(f'f = {f} does not fit: at most {capacity*clump} particles per site (max_occ = {max_occ}, '
-							 f'clump = {clump})')
-		counts = np.bincount(rng.choice(capacity*n_sites, size=n_clumps, replace=False)//capacity, minlength=n_sites)
+		counts = rng.poisson(f/clump, size=n_sites)
+		if capacity is not None:		# 'fluence': the clumps that do not fit are lost
+			counts = np.minimum(counts, capacity)
 	return clump*counts.astype(np.int64)
 
 def init_occupancy_lattice(
@@ -82,21 +95,21 @@ def init_occupancy_lattice(
 		obc: bool = False,
 		boundary_val: int = 0,
 		dtype: npt.DTypeLike = np.int32,
-		rng: Optional[np.random.Generator] = None
+		rng: Optional[np.random.Generator] = None,
+		filling: str = 'mean'
 	) -> npt.NDArray[np.integer[Any]]:
 	r"""
-	A random lattice of occupation numbers with mean occupation f. Particles are placed in clumps of 'clump' particles:
-	round(f*N/clump) clumps for N sites, so the total is a multiple of clump (exactly f*N, up to rounding, when clump = 1).
-	Without max_occ, each clump goes to an independent uniformly random site (Poisson-like occupations). With max_occ,
-	each site has room for max_occ//clump clumps, and the clumps fill uniformly random free slots (a truncated
-	distribution).
+	A random lattice of occupation numbers. Particles are placed in clumps of 'clump' particles, e.g. the phonons that
+	one absorbed photon creates. With max_occ, a site has room for s = max_occ//clump clumps. By default, every site is
+	independent, with mean occupation f; 'filling' selects other distributions.
 
 	Parameters
 	----------
 	shape:			tuple[int, ...]
 					Shape of the lattice (excluding the padding, with obc)
 	f:				float
-					Mean occupation per site
+					Mean number of particles per site; with filling='fluence', the mean number delivered per site, before
+					losses
 	max_occ:		int, optional
 					Maximum occupation of a site. Default is None: no maximum.
 	clump:			int, default is 1
@@ -107,6 +120,17 @@ def init_occupancy_lattice(
 					Occupation of the padding, with obc
 	dtype:			default is numpy.int32
 	rng:			numpy.random.Generator, optional. Default is numpy.random.default_rng().
+	filling:		'mean', 'fluence' or 'exact', default is 'mean'
+					'mean':		independent sites with mean occupation f. The number of clumps on a site is Poisson
+								distributed with mean f/clump or, with max_occ, binomial: each of the s places for a clump
+								is filled with probability f/(s*clump) (with max_occ=1, as in init_bin_lattice).
+					'fluence':	independent sites, each receiving a Poisson distributed number of clumps with mean
+								f/clump. Clumps that do not fit within max_occ are lost, as light reflected by a saturated
+								site, so the mean occupation is below f, and f can exceed max_occ. Without max_occ, the
+								same as 'mean'.
+					'exact':	a fixed total of round(f*N/clump) clumps for N sites, placed uniformly at random (with
+								max_occ, among the free places). For example, to fix the density of a model with hops
+								only, which conserves the number of particles.
 
 	Returns
 	-------
@@ -115,7 +139,7 @@ def init_occupancy_lattice(
 	"""
 	if rng is None:
 		rng = np.random.default_rng()
-	values = _place(math.prod(shape), f, max_occ, clump, rng).reshape(shape)
+	values = _place(math.prod(shape), f, max_occ, clump, filling, rng).reshape(shape)
 	if not obc:
 		return values.astype(dtype)
 	out = np.full(tuple(s + 2 for s in shape), boundary_val, dtype=dtype)
@@ -129,17 +153,18 @@ def init_occupancy_lattice_from_mask(
 		max_occ: Optional[int] = None,
 		clump: int = 1,
 		dtype: npt.DTypeLike = np.int32,
-		rng: Optional[np.random.Generator] = None
+		rng: Optional[np.random.Generator] = None,
+		filling: str = 'mean'
 	) -> npt.NDArray[np.integer[Any]]:
 	r"""
 	Flexible version of init_occupancy_lattice: randomizes the sites where mask is True as init_occupancy_lattice does
-	(f is the mean occupation per masked site), and gives every other site its value from 'default'.
+	(f is per masked site), and gives every other site its value from 'default'.
 
 	Parameters
 	----------
 	mask:		boolean array: where to randomize. Its shape is the shape of the returned lattice (with obc, include the
 				padding in the mask, as False).
-	f, max_occ, clump, dtype, rng:	as in init_occupancy_lattice
+	f, max_occ, clump, dtype, rng, filling:	as in init_occupancy_lattice
 	default:	int, or an array of the same shape as mask, default is 0
 				The values of the sites outside the mask (where mask is True, an array's values are ignored). An array
 				allows boundaries or backgrounds that are not uniform.
@@ -157,7 +182,7 @@ def init_occupancy_lattice_from_mask(
 		raise ValueError(f'default must be a number or an array of the shape of mask {mask.shape}, not {default.shape}')
 	out = np.empty(mask.shape, dtype=dtype)
 	out[...] = default
-	out[mask] = _place(int(np.count_nonzero(mask)), f, max_occ, clump, rng)
+	out[mask] = _place(int(np.count_nonzero(mask)), f, max_occ, clump, filling, rng)
 	return out
 
 
