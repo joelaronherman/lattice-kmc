@@ -174,7 +174,7 @@ Python rate functions take parameters the same way.
 
 ## `simdata`
 
-[`simdata`](lattice_kmc/simdata.py) (`lattice_kmc.simdata`) holds and stores the results. `SimData` holds the time of every
+[`simdata`](https://github.com/joelaronherman/lattice-kmc/blob/main/lattice_kmc/simdata.py) (`lattice_kmc.simdata`) holds and stores the results. `SimData` holds the time of every
 recorded move and the value of m after it (`tlist`, `mlist`), the number of sites `n` and the simulated time `tmax`.
 Runs of the same model are combined with `merge_data` (n and m add up over runs, so m/n is the ensemble average) and
 can be thinned with `compress`. Compressed data is read as linear between its points (`SimData.interpolation`), and
@@ -187,12 +187,12 @@ compressed), and records each run's interpolation.
 
 | Module | Contents |
 |---|---|
-| [`api.py`](lattice_kmc/api.py) | `simulate_binary`, `simulate_occupancy` and their generators: validation, the automatic choice and engine switching |
-| [`binary.py`](lattice_kmc/binary.py) | the binary engines (BKL, the queue, rejection), `tabulate_rates`, `init_bin_lattice` |
-| [`occupancy.py`](lattice_kmc/occupancy.py) | the occupancy engines (Gillespie tree, rejection), `init_occupancy_lattice`, `hop_directions` |
-| [`_common.py`](lattice_kmc/_common.py) | `Rate`, the flip record, and helpers shared by the engines |
-| [`_numba_tools.py`](lattice_kmc/_numba_tools.py) | `get_neighbors_numba`, `bin_to_spin_numba` |
-| [`simdata.py`](lattice_kmc/simdata.py) | `SimData` and its databases |
+| [`api.py`](https://github.com/joelaronherman/lattice-kmc/blob/main/lattice_kmc/api.py) | `simulate_binary`, `simulate_occupancy` and their generators: validation, the automatic choice and engine switching |
+| [`binary.py`](https://github.com/joelaronherman/lattice-kmc/blob/main/lattice_kmc/binary.py) | the binary engines (BKL, the queue, rejection), `tabulate_rates`, `init_bin_lattice` |
+| [`occupancy.py`](https://github.com/joelaronherman/lattice-kmc/blob/main/lattice_kmc/occupancy.py) | the occupancy engines (Gillespie tree, rejection), `init_occupancy_lattice`, `hop_directions` |
+| [`_common.py`](https://github.com/joelaronherman/lattice-kmc/blob/main/lattice_kmc/_common.py) | `Rate`, the flip record, and helpers shared by the engines |
+| [`_numba_tools.py`](https://github.com/joelaronherman/lattice-kmc/blob/main/lattice_kmc/_numba_tools.py) | `get_neighbors_numba`, `bin_to_spin_numba` |
+| [`simdata.py`](https://github.com/joelaronherman/lattice-kmc/blob/main/lattice_kmc/simdata.py) | `SimData` and its databases |
 
 ## Requirements
 
@@ -236,4 +236,4 @@ test and validation suites.
 
 ## License
 
-MIT; see [LICENSE](LICENSE).
+MIT; see [LICENSE](https://github.com/joelaronherman/lattice-kmc/blob/main/LICENSE).
